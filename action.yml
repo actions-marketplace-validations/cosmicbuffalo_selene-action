@@ -1,0 +1,55 @@
+name: selene-action
+description: Install selene, the Lua linter, and run it
+author: cosmicbuffalo
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  token:
+    description: GitHub token, used to look up selene releases without hitting API rate limits
+    required: true
+  args:
+    description: Arguments to pass to selene
+    required: true
+  version:
+    description: selene version to use, e.g. 0.33.0, or "latest"
+    required: false
+    default: latest
+runs:
+  using: composite
+  steps:
+    - name: Install selene
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        SELENE_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS" in
+          Linux) os=linux ;;
+          macOS) os=macos ;;
+          Windows) os=windows ;;
+          *) echo "::error::selene-action: unsupported runner OS $RUNNER_OS"; exit 1 ;;
+        esac
+        version="${SELENE_VERSION#v}"
+        if [ -z "$version" ] || [ "$version" = "latest" ]; then
+          version=$(gh api repos/Kampfkarren/selene/releases/latest --jq .tag_name)
+        fi
+        dir="$RUNNER_TEMP/selene-$version"
+        mkdir -p "$dir"
+        gh release download "$version" --repo Kampfkarren/selene \
+          --pattern "selene-$version-$os.zip" --output "$dir/selene.zip" --clobber
+        unzip -oq "$dir/selene.zip" -d "$dir"
+        [ "$os" = windows ] || chmod +x "$dir/selene"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "Installed selene $version"
+
+    - name: Run selene
+      shell: bash
+      env:
+        SELENE_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        # Split args on whitespace like a command line; quoted arguments aren't supported.
+        read -r -a args <<< "$SELENE_ARGS"
+        selene "${args[@]}"
